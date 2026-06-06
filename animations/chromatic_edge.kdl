@@ -44,6 +44,7 @@ float remap(float value, float oldMin, float oldMax, float newMin, float newMax)
 
 
 vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+    if (coords_geo.x < 0.0 || coords_geo.x > 1.0 || coords_geo.y < 0.0 || coords_geo.y > 1.0) return vec4(0.0);
 
     // ==============================
     // 🎛 USER CONTROLS
@@ -183,6 +184,7 @@ float remap(float value, float oldMin, float oldMax, float newMin, float newMax)
 
 
 vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+    if (coords_geo.x < 0.0 || coords_geo.x > 1.0 || coords_geo.y < 0.0 || coords_geo.y > 1.0) return vec4(0.0);
 
     // ==============================
     // 🎛 USER CONTROLS
@@ -353,6 +355,7 @@ vec3 offsetHue(vec3 color, float hueOffset) {
 }
 
 vec4 resize_color(vec3 coords_geo, vec3 size_geo) {
+    if (coords_geo.x < 0.0 || coords_geo.x > 1.0 || coords_geo.y < 0.0 || coords_geo.y > 1.0) return vec4(0.0);
 
     // ==============================
     // 🎛 USER CONTROLS
