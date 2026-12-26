@@ -172,6 +172,30 @@ Note:
 ---
 ---
 
+## goofyahh
+
+```c
+/*
+Title: goofyahh
+Authors: cnvuls (made with AI just for fun)
+Desc: A goofy ahh preset — origami bird flies in (L->R) on open, paper dart airplane folds & flies out (R->L) on close, jelly wobble on resize, and trampoline springs everywhere else.
+Notes:
+- Open: 8-facet 3D origami bird flying left-to-right with rigid hinged wings.
+- Close: 6-facet 3D dart paper airplane flying right-to-left.
+- Resize: jelly wave + spring overshoot distortion.
+- Other events: super bouncy trampoline springs.
+- Built with AI purely for laughs.
+- No demo GIF attached yet.
+*/
+```
+
+_No demo image found for goofyahh_
+
+
+---
+---
+---
+
 ## incinerate
 
 ```c
