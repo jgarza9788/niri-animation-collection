@@ -1,0 +1,397 @@
+/*
+Title: goofyahh
+Authors: cnvuls (made with AI just for fun)
+Desc: A goofy ahh preset — origami bird flies in (L->R) on open, paper dart airplane folds & flies out (R->L) on close, jelly wobble on resize, and trampoline springs everywhere else.
+Notes:
+- Open: 8-facet 3D origami bird flying left-to-right with rigid hinged wings.
+- Close: 6-facet 3D dart paper airplane flying right-to-left.
+- Resize: jelly wave + spring overshoot distortion.
+- Other events: super bouncy trampoline springs.
+- Built with AI purely for laughs.
+- No demo GIF attached yet.
+*/
+
+animations {
+    // Uncomment to slow down all animations for recording
+    // slowdown 1.8
+
+    window-open {
+        duration-ms 1400
+        curve "linear"
+        custom-shader r#"
+            vec3 rotX(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+            }
+
+            vec3 rotY(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+            }
+
+            vec3 rotZ(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+            }
+
+            vec3 xf(vec3 p, float yaw, float pitch, float bank, vec3 off) {
+                p = rotZ(p, bank);
+                p = rotX(p, pitch);
+                p = rotY(p, yaw);
+                return p + off;
+            }
+
+            void testTri(
+                vec3 ro, vec3 rd,
+                vec3 p0, vec3 p1, vec3 p2,
+                vec2 uv0, vec2 uv1, vec2 uv2,
+                inout float bestT, inout vec2 bestUV, inout vec3 bestN, inout bool hit
+            ) {
+                vec3 e1 = p1 - p0;
+                vec3 e2 = p2 - p0;
+                vec3 n = cross(e1, e2);
+                vec3 h = cross(rd, e2);
+                float a = dot(e1, h);
+                if (abs(a) < 0.000001) return;
+                float f = 1.0 / a;
+                vec3 s = ro - p0;
+                float u = f * dot(s, h);
+                if (u < 0.0 || u > 1.0) return;
+                vec3 q = cross(s, e1);
+                float v = f * dot(rd, q);
+                if (v < 0.0 || u + v > 1.0) return;
+                float dist = f * dot(e2, q);
+                if (dist > 0.05 && dist < bestT) {
+                    bestT = dist;
+                    bestUV = uv0 * (1.0 - u - v) + uv1 * u + uv2 * v;
+                    bestN = n;
+                    hit = true;
+                }
+            }
+
+            // Origami bird flies in LEFT -> RIGHT and unfolds into the window
+            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+                float t = 1.0 - niri_clamped_progress;
+                float aspect = size_geo.x / max(size_geo.y, 1.0);
+                vec2 p = vec2((coords_geo.x - 0.5) * aspect, 0.5 - coords_geo.y);
+
+                float fold = smoothstep(0.0, 0.42, t);
+                fold = fold * fold * (3.0 - 2.0 * fold);
+                float fly = smoothstep(0.22, 1.0, t);
+                float flyEase = fly * fly;
+                float shadeAmt = smoothstep(0.02, 0.30, t);
+
+                // Rigid hinged wings (keeps wingspan constant)
+                float flapAmt = smoothstep(0.18, 0.45, t);
+                float wingAngle = 0.24 + sin(t * 18.0) * 0.68 * flapAmt;
+                float cw = cos(wingAngle);
+                float sw = sin(wingAngle);
+
+                // Fly from left (x < 0) into center -> unfold
+                float scale = mix(1.0, 0.24, flyEase);
+                float yaw = mix(0.0, 1.05, smoothstep(0.08, 0.48, t));
+                float pitch = mix(0.0, 0.34, smoothstep(0.10, 0.48, t));
+                float bank = mix(0.0, -0.22, smoothstep(0.12, 0.52, t));
+                float bob = -sin(t * 18.0) * 0.03 * flapAmt;
+
+                vec3 off = vec3(
+                    -0.52 * flyEase,
+                     0.14 * flyEase + bob,
+                    -1.75 * flyEase
+                );
+
+                float hw = 0.5 * aspect;
+
+                vec2 uvTL = vec2(0.0, 0.0); vec2 uvTC = vec2(0.5, 0.0); vec2 uvTR = vec2(1.0, 0.0);
+                vec2 uvML = vec2(0.0, 0.5); vec2 uvC  = vec2(0.5, 0.5); vec2 uvMR = vec2(1.0, 0.5);
+                vec2 uvBL = vec2(0.0, 1.0); vec2 uvBC = vec2(0.5, 1.0); vec2 uvBR = vec2(1.0, 1.0);
+
+                vec3 aTL = vec3(-hw,  0.5, 0.0); vec3 aTC = vec3(0.0,  0.5, 0.0); vec3 aTR = vec3( hw,  0.5, 0.0);
+                vec3 aML = vec3(-hw,  0.0, 0.0); vec3 aC  = vec3(0.0,  0.0, 0.0); vec3 aMR = vec3( hw,  0.0, 0.0);
+                vec3 aBL = vec3(-hw, -0.5, 0.0); vec3 aBC = vec3(0.0, -0.5, 0.0); vec3 aBR = vec3( hw, -0.5, 0.0);
+
+                // Bird faces RIGHT (+X)
+                vec3 bML = vec3(-0.74,  0.26,  0.00); // tail
+                vec3 bC  = vec3( 0.04, -0.18,  0.00); // keel
+                vec3 bMR = vec3( 0.78,  0.18,  0.00); // beak
+
+                vec3 bTL = vec3(-0.34,  0.08 + sw * 0.24, -cw * 0.24);
+                vec3 bTC = vec3(-0.10,  0.06 + sw * 0.72, -cw * 0.72);
+                vec3 bTR = vec3( 0.42,  0.34, -0.05);
+
+                vec3 bBL = vec3(-0.34,  0.08 + sw * 0.24,  cw * 0.24);
+                vec3 bBC = vec3(-0.10,  0.06 + sw * 0.72,  cw * 0.72);
+                vec3 bBR = vec3( 0.42,  0.34,  0.05);
+
+                vec3 vTL = xf(mix(aTL, bTL, fold) * scale, yaw, pitch, bank, off);
+                vec3 vTC = xf(mix(aTC, bTC, fold) * scale, yaw, pitch, bank, off);
+                vec3 vTR = xf(mix(aTR, bTR, fold) * scale, yaw, pitch, bank, off);
+                vec3 vML = xf(mix(aML, bML, fold) * scale, yaw, pitch, bank, off);
+                vec3 vC  = xf(mix(aC,  bC,  fold) * scale, yaw, pitch, bank, off);
+                vec3 vMR = xf(mix(aMR, bMR, fold) * scale, yaw, pitch, bank, off);
+                vec3 vBL = xf(mix(aBL, bBL, fold) * scale, yaw, pitch, bank, off);
+                vec3 vBC = xf(mix(aBC, bBC, fold) * scale, yaw, pitch, bank, off);
+                vec3 vBR = xf(mix(aBR, bBR, fold) * scale, yaw, pitch, bank, off);
+
+                float camDist = 2.6;
+                vec3 ro = vec3(0.0, 0.0, camDist);
+                vec3 rd = normalize(vec3(p.x, p.y, -camDist));
+
+                float bestT = 1000.0;
+                vec2 bestUV = vec2(0.0);
+                vec3 bestN = vec3(0.0, 0.0, 1.0);
+                bool hit = false;
+
+                testTri(ro, rd, vTL, vTC, vC,  uvTL, uvTC, uvC,  bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vTC, vTR, vC,  uvTC, uvTR, uvC,  bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vTL, vC,  vML, uvTL, uvC,  uvML, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vTR, vMR, vC,  uvTR, uvMR, uvC,  bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vBL, vC,  vBC, uvBL, uvC,  uvBC, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vBC, vC,  vBR, uvBC, uvC,  uvBR, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vBL, vML, vC,  uvBL, uvML, uvC,  bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vBR, vC,  vMR, uvBR, uvC,  uvMR, bestT, bestUV, bestN, hit);
+
+                if (!hit) return vec4(0.0);
+
+                vec3 coords_tex = niri_geo_to_tex * vec3(bestUV, 1.0);
+                vec4 color = texture2D(niri_tex, coords_tex.st);
+
+                // Clean flat directional shading (no edge highlight)
+                vec3 n = bestN / max(length(bestN), 0.00001);
+                bool isBack = dot(n, rd) > 0.0;
+                if (isBack) n = -n;
+
+                vec3 lightDir = normalize(vec3(0.35, 0.72, 0.65));
+                float diff = clamp(dot(n, lightDir), 0.0, 1.0);
+                float shade = mix(1.0, 0.56 + 0.52 * diff, shadeAmt);
+
+                if (isBack) {
+                    vec3 paper = vec3(0.92, 0.90, 0.86) * color.a;
+                    color.rgb = mix(color.rgb, paper, 0.24 * shadeAmt) * mix(1.0, 0.86, shadeAmt);
+                }
+
+                color.rgb *= shade;
+                float fade = 1.0 - smoothstep(0.80, 1.0, t);
+                return color * fade;
+            }
+        "#
+    }
+
+    window-close {
+        duration-ms 850
+        curve "linear"
+        custom-shader r#"
+            vec3 rotX(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+            }
+
+            vec3 rotY(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+            }
+
+            vec3 rotZ(vec3 p, float a) {
+                float c = cos(a), s = sin(a);
+                return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+            }
+
+            vec3 xf(vec3 p, float yaw, float pitch, float bank, vec3 off) {
+                p = rotZ(p, bank);
+                p = rotX(p, pitch);
+                p = rotY(p, yaw);
+                return p + off;
+            }
+
+            void testTri(
+                vec3 ro, vec3 rd,
+                vec3 p0, vec3 p1, vec3 p2,
+                vec2 uv0, vec2 uv1, vec2 uv2,
+                inout float bestT, inout vec2 bestUV, inout vec3 bestN, inout bool hit
+            ) {
+                vec3 e1 = p1 - p0;
+                vec3 e2 = p2 - p0;
+                vec3 n = cross(e1, e2);
+                vec3 h = cross(rd, e2);
+                float a = dot(e1, h);
+                if (abs(a) < 0.000001) return;
+                float f = 1.0 / a;
+                vec3 s = ro - p0;
+                float u = f * dot(s, h);
+                if (u < 0.0 || u > 1.0) return;
+                vec3 q = cross(s, e1);
+                float v = f * dot(rd, q);
+                if (v < 0.0 || u + v > 1.0) return;
+                float dist = f * dot(e2, q);
+                if (dist > 0.05 && dist < bestT) {
+                    bestT = dist;
+                    bestUV = uv0 * (1.0 - u - v) + uv1 * u + uv2 * v;
+                    bestN = n;
+                    hit = true;
+                }
+            }
+
+            // Paper dart airplane folds and flies out RIGHT -> LEFT
+            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+                float t = niri_clamped_progress;
+                float aspect = size_geo.x / max(size_geo.y, 1.0);
+                vec2 p = vec2((coords_geo.x - 0.5) * aspect, 0.5 - coords_geo.y);
+
+                float fold = smoothstep(0.0, 0.40, t);
+                fold = fold * fold * (3.0 - 2.0 * fold);
+                float fly = smoothstep(0.28, 1.0, t);
+                float flyEase = fly * fly;
+                float shadeAmt = smoothstep(0.02, 0.28, t);
+
+                float scale = mix(1.0, 0.18, flyEase);
+                float yaw = mix(0.0, -0.82, smoothstep(0.10, 0.50, t));
+                float pitch = mix(0.0, 0.30, smoothstep(0.10, 0.50, t));
+                float bank = mix(0.0, 0.22, smoothstep(0.12, 0.52, t));
+
+                vec3 off = vec3(
+                    -0.58 * flyEase,
+                     0.18 * flyEase,
+                    -1.95 * flyEase
+                );
+
+                float hw = 0.5 * aspect;
+
+                // 6 facets of a classic dart paper airplane (nose on LEFT)
+                vec2 uvTL = vec2(0.0, 0.0);  vec2 uvTR = vec2(1.0, 0.0);
+                vec2 uvML = vec2(0.0, 0.5);  vec2 uvI1 = vec2(1.0, 0.36);
+                vec2 uvMR = vec2(1.0, 0.5);  vec2 uvI2 = vec2(1.0, 0.64);
+                vec2 uvBL = vec2(0.0, 1.0);  vec2 uvBR = vec2(1.0, 1.0);
+
+                vec3 aTL = vec3(-hw,  0.5,  0.0); vec3 aTR = vec3( hw,  0.5,  0.0);
+                vec3 aML = vec3(-hw,  0.0,  0.0); vec3 aI1 = vec3( hw,  0.14, 0.0);
+                vec3 aMR = vec3( hw,  0.0,  0.0); vec3 aI2 = vec3( hw, -0.14, 0.0);
+                vec3 aBL = vec3(-hw, -0.5,  0.0); vec3 aBR = vec3( hw, -0.5,  0.0);
+
+                // Folded airplane (nose points LEFT: -X)
+                vec3 bML = vec3(-0.78,  0.00,  0.00); // sharp nose
+                vec3 bMR = vec3( 0.56, -0.22,  0.00); // lower keel
+                vec3 bI1 = vec3( 0.56,  0.04, -0.05); // upper fold of far wing
+                vec3 bI2 = vec3( 0.56,  0.04,  0.05); // upper fold of near wing
+                vec3 bTR = vec3( 0.60,  0.22, -0.52); // far wingtip
+                vec3 bBR = vec3( 0.60,  0.22,  0.52); // near wingtip
+                vec3 bTL = vec3(-0.08,  0.11, -0.24); // folded front corner
+                vec3 bBL = vec3(-0.08,  0.11,  0.24); // folded front corner
+
+                vec3 vTL = xf(mix(aTL, bTL, fold) * scale, yaw, pitch, bank, off);
+                vec3 vTR = xf(mix(aTR, bTR, fold) * scale, yaw, pitch, bank, off);
+                vec3 vML = xf(mix(aML, bML, fold) * scale, yaw, pitch, bank, off);
+                vec3 vI1 = xf(mix(aI1, bI1, fold) * scale, yaw, pitch, bank, off);
+                vec3 vMR = xf(mix(aMR, bMR, fold) * scale, yaw, pitch, bank, off);
+                vec3 vI2 = xf(mix(aI2, bI2, fold) * scale, yaw, pitch, bank, off);
+                vec3 vBL = xf(mix(aBL, bBL, fold) * scale, yaw, pitch, bank, off);
+                vec3 vBR = xf(mix(aBR, bBR, fold) * scale, yaw, pitch, bank, off);
+
+                float camDist = 2.6;
+                vec3 ro = vec3(0.0, 0.0, camDist);
+                vec3 rd = normalize(vec3(p.x, p.y, -camDist));
+
+                float bestT = 1000.0;
+                vec2 bestUV = vec2(0.0);
+                vec3 bestN = vec3(0.0, 0.0, 1.0);
+                bool hit = false;
+
+                // 6 facets (no edge highlight)
+                testTri(ro, rd, vML, vTL, vTR, uvML, uvTL, uvTR, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vML, vTR, vI1, uvML, uvTR, uvI1, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vML, vI1, vMR, uvML, uvI1, uvMR, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vML, vMR, vI2, uvML, uvMR, uvI2, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vML, vI2, vBR, uvML, uvI2, uvBR, bestT, bestUV, bestN, hit);
+                testTri(ro, rd, vML, vBR, vBL, uvML, uvBR, uvBL, bestT, bestUV, bestN, hit);
+
+                if (!hit) return vec4(0.0);
+
+                vec3 coords_tex = niri_geo_to_tex * vec3(bestUV, 1.0);
+                vec4 color = texture2D(niri_tex, coords_tex.st);
+
+                vec3 n = bestN / max(length(bestN), 0.00001);
+                bool isBack = dot(n, rd) > 0.0;
+                if (isBack) n = -n;
+
+                vec3 lightDir = normalize(vec3(-0.35, 0.72, 0.65));
+                float diff = clamp(dot(n, lightDir), 0.0, 1.0);
+                float shade = mix(1.0, 0.56 + 0.52 * diff, shadeAmt);
+
+                if (isBack) {
+                    vec3 paper = vec3(0.92, 0.90, 0.86) * color.a;
+                    color.rgb = mix(color.rgb, paper, 0.24 * shadeAmt) * mix(1.0, 0.86, shadeAmt);
+                }
+
+                color.rgb *= shade;
+                float fade = 1.0 - smoothstep(0.78, 1.0, t);
+                return color * fade;
+            }
+        "#
+    }
+
+    workspace-switch {
+        spring damping-ratio=0.14 stiffness=360 epsilon=0.0005
+    }
+
+    horizontal-view-movement {
+        spring damping-ratio=0.12 stiffness=340 epsilon=0.0005
+    }
+
+    window-movement {
+        spring damping-ratio=0.11 stiffness=380 epsilon=0.0005
+    }
+
+    window-resize {
+        spring damping-ratio=0.14 stiffness=380 epsilon=0.0005
+        custom-shader r#"
+            // Jelly wobble on window resize
+            vec4 resize_color(vec3 coords_curr_geo, vec3 size_curr_geo) {
+                float p = niri_clamped_progress;
+                float u = niri_progress;
+
+                // Damped sine wave + actual spring overshoot
+                float env = exp(-p * 2.8) * smoothstep(0.0, 0.08, p);
+                float overshoot = clamp(u - 1.0, -0.5, 0.5);
+                float wobble = sin(p * 26.0) * env + overshoot * 0.6;
+
+                vec2 uv = coords_curr_geo.xy;
+                vec2 c = uv - 0.5;
+                float r = length(c);
+
+                // X/Y shear waves + radial bulge like gelatin
+                uv.x += sin(uv.y * 8.5 + p * 18.0) * wobble * 0.055;
+                uv.y += cos(uv.x * 7.5 + p * 15.0) * wobble * 0.042;
+                uv += c * sin(r * 16.0 - p * 20.0) * wobble * 0.075;
+
+                // Clip cleanly so the window edges wobble like jelly
+                if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+                    return vec4(0.0);
+                }
+
+                vec3 tex_coords_next = niri_geo_to_tex_next * vec3(uv, 1.0);
+                vec4 col_next = texture2D(niri_tex_next, tex_coords_next.st);
+
+                vec3 tex_coords_prev = niri_geo_to_tex_prev * vec3(uv, 1.0);
+                vec4 col_prev = texture2D(niri_tex_prev, tex_coords_prev.st);
+
+                return mix(col_prev, col_next, smoothstep(0.0, 0.35, p));
+            }
+        "#
+    }
+
+    config-notification-open-close {
+        spring damping-ratio=0.14 stiffness=420 epsilon=0.0005
+    }
+
+    screenshot-ui-open {
+        duration-ms 250
+        curve "cubic-bezier" 0.2 0.0 0.0 1.0
+    }
+
+    overview-open-close {
+        spring damping-ratio=0.16 stiffness=350 epsilon=0.0005
+    }
+
+    recent-windows-close {
+        spring damping-ratio=0.18 stiffness=400 epsilon=0.0005
+    }
+}
